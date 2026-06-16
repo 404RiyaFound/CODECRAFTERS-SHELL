@@ -39,7 +39,8 @@ public class Main {
             String redirectErrFile = null;
             int redirectOutIndex = -1;
             int redirectErrIndex = -1;
-            boolean appendMode = false; // Tracks whether to overwrite or append
+            boolean appendOutMode = false;
+            boolean appendErrMode = false;
 
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
@@ -47,20 +48,28 @@ public class Main {
                     if (i + 1 < argsList.size()) {
                         redirectOutFile = argsList.get(i + 1);
                         redirectOutIndex = i;
-                        appendMode = false;
+                        appendOutMode = false;
                         break;
                     }
                 } else if (arg.equals(">>") || arg.equals("1>>")) {
                     if (i + 1 < argsList.size()) {
                         redirectOutFile = argsList.get(i + 1);
                         redirectOutIndex = i;
-                        appendMode = true; // Enable append mode
+                        appendOutMode = true;
                         break;
                     }
                 } else if (arg.equals("2>")) {
                     if (i + 1 < argsList.size()) {
                         redirectErrFile = argsList.get(i + 1);
                         redirectErrIndex = i;
+                        appendErrMode = false;
+                        break;
+                    }
+                } else if (arg.equals("2>>")) {
+                    if (i + 1 < argsList.size()) {
+                        redirectErrFile = argsList.get(i + 1);
+                        redirectErrIndex = i;
+                        appendErrMode = true; // Enable append mode for standard error
                         break;
                     }
                 }
@@ -87,8 +96,7 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                // Pass appendMode boolean to the FileOutputStream constructor
-                PrintStream fileOut = new PrintStream(new FileOutputStream(file, appendMode));
+                PrintStream fileOut = new PrintStream(new FileOutputStream(file, appendOutMode));
                 System.setOut(fileOut);
             }
 
@@ -101,7 +109,7 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                PrintStream fileErr = new PrintStream(new FileOutputStream(file));
+                PrintStream fileErr = new PrintStream(new FileOutputStream(file, appendErrMode));
                 System.setErr(fileErr);
             }
 
@@ -210,8 +218,7 @@ public class Main {
                             file.getParentFile().mkdirs();
                         }
 
-                        // Use ProcessBuilder.Redirect.appendTo to support '>>' mode seamlessly
-                        if (appendMode) {
+                        if (appendOutMode) {
                             pb.redirectOutput(ProcessBuilder.Redirect.appendTo(file));
                         } else {
                             pb.redirectOutput(file);
@@ -224,7 +231,12 @@ public class Main {
                         if (file.getParentFile() != null) {
                             file.getParentFile().mkdirs();
                         }
-                        pb.redirectError(file);
+
+                        if (appendErrMode) {
+                            pb.redirectError(ProcessBuilder.Redirect.appendTo(file));
+                        } else {
+                            pb.redirectError(file);
+                        }
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
                     // Default execution layout
