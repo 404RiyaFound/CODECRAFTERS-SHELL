@@ -152,20 +152,40 @@ public class Main {
             } else if (command.equals("jobs")) {
                 prepareStderrFile(stderrFile, appendStderr);
 
+                List<Job> aliveJobs = new ArrayList<>();
+
                 for (Job job : jobs) {
                     if (job.process.isAlive()) {
-                        String line =
-                                "["
-                                        + job.jobId
-                                        + "]+  "
-                                        + String.format("%-24s", "Running")
-                                        + job.command;
+                        aliveJobs.add(job);
+                    }
+                }
 
-                        if (stdoutFile != null) {
-                            writeStdout(stdoutFile, line + System.lineSeparator(), appendStdout);
-                        } else {
-                            System.out.println(line);
-                        }
+                int currentIndex = aliveJobs.size() - 1;
+                int previousIndex = aliveJobs.size() - 2;
+
+                for (int i = 0; i < aliveJobs.size(); i++) {
+                    Job job = aliveJobs.get(i);
+
+                    char marker = ' ';
+                    if (i == currentIndex) {
+                        marker = '+';
+                    } else if (i == previousIndex) {
+                        marker = '-';
+                    }
+
+                    String line =
+                            "["
+                                    + job.jobId
+                                    + "]"
+                                    + marker
+                                    + "  "
+                                    + String.format("%-24s", "Running")
+                                    + job.command;
+
+                    if (stdoutFile != null) {
+                        writeStdout(stdoutFile, line + System.lineSeparator(), true);
+                    } else {
+                        System.out.println(line);
                     }
                 }
             } else if (getExecutable(command) != null) {
