@@ -1,15 +1,33 @@
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
 
-    public static void main(String[] args) throws Exception {
+    static class Job {
+        int jobId;
+        long pid;
+        String command;
+        Process process;
 
+        Job(int jobId, long pid, String command, Process process) {
+            this.jobId = jobId;
+            this.pid = pid;
+            this.command = command;
+            this.process = process;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         String currentDir = System.getProperty("user.dir");
+
+        List<Job> jobs = new ArrayList<>();
+        int nextJobId = 1;
 
         while (true) {
             System.out.print("$ ");
@@ -64,21 +82,22 @@ public class Main {
                 continue;
             }
 
-            String command = cmdWords[0];
-
             boolean background = false;
-            if (cmdWords.length > 0 && cmdWords[cmdWords.length - 1].equals("&")) {
+            String backgroundCommand = null;
+
+            if (cmdWords[cmdWords.length - 1].equals("&")) {
                 background = true;
+                backgroundCommand = String.join(" ", cmdWords);
                 cmdWords = Arrays.copyOf(cmdWords, cmdWords.length - 1);
 
-                if (cmdWords.length > 0) {
-                    command = cmdWords[0];
-                } else {
+                if (cmdWords.length == 0) {
                     continue;
                 }
             }
 
-            if (command.equals("exit")) {
+            String command = cmdWords[0];
+
+            if (command.equals("exit") || input.equals("exit 0")) {
                 break;
             } else if (command.equals("echo")) {
                 prepareStderrFile(stderrFile, appendStderr);
@@ -132,29 +151,63 @@ public class Main {
                 }
             } else if (command.equals("jobs")) {
                 prepareStderrFile(stderrFile, appendStderr);
+
+                for (Job job : jobs) {
+                    if (job.process.isAlive()) {
+                        String line =
+                                "["
+                                        + job.jobId
+                                        + "]+  "
+                                        + String.format("%-24s", "Running")
+                                        + job.command;
+
+                        if (stdoutFile != null) {
+                            writeStdout(stdoutFile, line + System.lineSeparator(), appendStdout);
+                        } else {
+                            System.out.println(line);
+                        }
+                    }
+                }
             } else if (getExecutable(command) != null) {
                 ProcessBuilder pb = new ProcessBuilder(cmdWords);
                 pb.directory(new File(currentDir));
 
                 if (background) {
-                    if (stdoutFile == null) {
-                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                    } else if (appendStdout) {
-                        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
+                    if (stdoutFile != null) {
+                        if (appendStdout) {
+                            pb.redirectOutput(
+                                    ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
+                        } else {
+                            pb.redirectOutput(new File(stdoutFile));
+                        }
                     } else {
-                        pb.redirectOutput(new File(stdoutFile));
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
 
-                    if (stderrFile == null) {
-                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                    } else if (appendStderr) {
-                        pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(stderrFile)));
+                    if (stderrFile != null) {
+                        if (appendStderr) {
+                            pb.redirectError(
+                                    ProcessBuilder.Redirect.appendTo(new File(stderrFile)));
+                        } else {
+                            pb.redirectError(new File(stderrFile));
+                        }
                     } else {
-                        pb.redirectError(new File(stderrFile));
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     }
 
                     Process process = pb.start();
-                    System.out.println("[1] " + process.pid());
+
+                    jobs.add(
+                            new Job(
+                                    nextJobId,
+                                    process.pid(),
+                                    backgroundCommand != null
+                                            ? backgroundCommand
+                                            : String.join(" ", cmdWords),
+                                    process));
+
+                    System.out.println("[" + nextJobId + "] " + process.pid());
+                    nextJobId++;
                 } else {
                     if (stdoutFile != null) {
                         if (appendStdout) {
@@ -244,6 +297,18 @@ public class Main {
         }
     }
 
+    private static void writeStdout(String file, String content, boolean append) throws Exception {
+        if (append) {
+            Files.writeString(
+                    Path.of(file),
+                    content,
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } else {
+            Files.writeString(Path.of(file), content);
+        }
+    }
+
     private static void writeStderr(String file, String content, boolean append) throws Exception {
         if (file == null) {
             System.out.print(content);
@@ -261,20 +326,8 @@ public class Main {
         }
     }
 
-    private static void writeStdout(String file, String content, boolean append) throws Exception {
-        if (append) {
-            Files.writeString(
-                    Path.of(file),
-                    content,
-                    java.nio.file.StandardOpenOption.CREATE,
-                    java.nio.file.StandardOpenOption.APPEND);
-        } else {
-            Files.writeString(Path.of(file), content);
-        }
-    }
-
     private static String[] parse(String input) {
-        java.util.List<String> args = new java.util.ArrayList<>();
+        List<String> args = new ArrayList<>();
 
         StringBuilder current = new StringBuilder();
         boolean inSingleQuotes = false;
