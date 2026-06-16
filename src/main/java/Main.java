@@ -117,7 +117,7 @@ public class Main {
     private static Redirects extractRedirects(List<String> tokens) {
         Redirects redirects = new Redirects();
 
-        for (int i = 0; i < tokens.size(); ) {
+        for (int i = 0; i < tokens.size();) {
             String tok = tokens.get(i);
             String filename = null;
             if (tok.equals(">") || tok.equals("1>")) {
@@ -286,39 +286,35 @@ public class Main {
     }
 
     private static Thread connectStreams(java.io.InputStream from, java.io.OutputStream to) {
-        Thread t =
-                new Thread(
-                        () -> {
-                            try (java.io.InputStream source = from;
-                                    java.io.OutputStream sink = to) {
-                                byte[] buffer = new byte[8192];
-                                int read;
-                                while ((read = source.read(buffer)) != -1) {
-                                    sink.write(buffer, 0, read);
-                                    sink.flush();
-                                }
-                            } catch (IOException ignored) {
-                            }
-                        });
+        Thread t = new Thread(
+                () -> {
+                    try (java.io.InputStream source = from;
+                            java.io.OutputStream sink = to) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = source.read(buffer)) != -1) {
+                            sink.write(buffer, 0, read);
+                            sink.flush();
+                        }
+                    } catch (IOException ignored) {
+                    }
+                });
         t.start();
         return t;
     }
 
-    /**
-     * Runs a builtin command writing its output to explicit streams. Safe to call from threads —
-     * does NOT touch System.setOut / System.setErr.
-     */
     private static void runBuiltinToStream(List<String> tokens, PrintStream out, PrintStream err) {
-        if (tokens.isEmpty()) return;
+        if (tokens.isEmpty())
+            return;
         String cmd = tokens.get(0);
         switch (cmd) {
             case "echo" -> {
-                List<String> echoArgs =
-                        tokens.size() > 1 ? tokens.subList(1, tokens.size()) : List.of();
+                List<String> echoArgs = tokens.size() > 1 ? tokens.subList(1, tokens.size()) : List.of();
                 out.println(String.join(" ", echoArgs));
             }
             case "type" -> {
-                if (tokens.size() < 2) break;
+                if (tokens.size() < 2)
+                    break;
                 String arg = tokens.get(1);
                 if (isBuiltin(arg)) {
                     out.println(arg + " is a shell builtin");
@@ -333,7 +329,8 @@ public class Main {
             }
             case "pwd" -> out.println(currentDirectory);
             case "cd" -> {
-                if (tokens.size() < 2) break;
+                if (tokens.size() < 2)
+                    break;
                 String path = tokens.get(1);
                 if (path.equals("~") || path.startsWith("~/")) {
                     String homeDir = System.getenv("HOME");
@@ -341,10 +338,9 @@ public class Main {
                         path = path.equals("~") ? homeDir : homeDir + path.substring(1);
                     }
                 }
-                File targetDir =
-                        new File(path).isAbsolute()
-                                ? new File(path)
-                                : new File(currentDirectory, path);
+                File targetDir = new File(path).isAbsolute()
+                        ? new File(path)
+                        : new File(currentDirectory, path);
                 try {
                     String resolvedPath = targetDir.getCanonicalPath();
                     File resolvedDir = new File(resolvedPath);
@@ -357,12 +353,11 @@ public class Main {
                     err.println("cd: " + path + ": No such file or directory");
                 }
             }
-                // exit / jobs not meaningful inside a pipeline
+
         }
         out.flush();
     }
 
-    /** Helper: configure stdout/stderr redirects on a ProcessBuilder for the right side. */
     private static void applyOutputRedirects(ProcessBuilder pb, Redirects r) {
         if (r.stdoutFile != null) {
             pb.redirectOutput(
@@ -382,7 +377,6 @@ public class Main {
         }
     }
 
-    /** Helper: configure only stderr redirect (stdout is PIPE) for the left side. */
     private static void applyStderrRedirect(ProcessBuilder pb, Redirects r) {
         if (r.stderrFile != null) {
             pb.redirectError(
@@ -394,10 +388,6 @@ public class Main {
         }
     }
 
-    /**
-     * Executes an N-stage pipeline. Each segment may be a builtin or an external command; adjacent
-     * stages are connected by pipes managed via pump threads.
-     */
     private static void executeMultiPipeline(
             List<String[]> cmdSegments,
             List<Redirects> segRedirects,
@@ -409,7 +399,6 @@ public class Main {
         List<Process> processes = new ArrayList<>();
         List<Thread> threads = new ArrayList<>();
 
-        // prevOutput: the InputStream the current segment reads from (null = first segment).
         java.io.InputStream prevOutput = null;
 
         for (int i = 0; i < N; i++) {
@@ -419,26 +408,24 @@ public class Main {
             boolean isLast = (i == N - 1);
             boolean isBlt = cmd.length > 0 && isBuiltin(cmd[0]);
 
-            // Capture for lambdas (effectively final).
             final java.io.InputStream segIn = prevOutput;
 
             if (!isBlt) {
-                // ── External command ─────────────────────────────────────────────
                 ProcessBuilder pb = createProcessBuilder(cmd);
                 if (pb == null) {
                     System.err.println(cmd[0] + ": command not found");
-                    for (Process p : processes) p.destroy();
-                    for (Thread t : threads) t.interrupt();
+                    for (Process p : processes)
+                        p.destroy();
+                    for (Thread t : threads)
+                        t.interrupt();
                     return;
                 }
 
-                // stdin: pipe from previous segment; inherit if this is the first.
                 pb.redirectInput(
                         segIn != null
                                 ? ProcessBuilder.Redirect.PIPE
                                 : ProcessBuilder.Redirect.INHERIT);
 
-                // stdout: pipe to next segment; inherited/redirected if this is last.
                 if (!isLast) {
                     pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
                 } else {
@@ -450,106 +437,95 @@ public class Main {
                 processes.add(p);
 
                 if (segIn != null) {
-                    // Pump prevOutput -> this process's stdin; connectStreams closes both ends.
                     threads.add(connectStreams(segIn, p.getOutputStream()));
                 } else {
-                    // No piped input — close the (INHERIT/null) stdin handle safely.
                     p.getOutputStream().close();
                 }
 
                 prevOutput = isLast ? null : p.getInputStream();
 
             } else {
-                // ── Builtin command ──────────────────────────────────────────────
                 if (!isLast) {
-                    // Middle (or first) builtin: run in a thread, output to a pipe.
                     java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
                     java.io.PipedInputStream pis = new java.io.PipedInputStream(pos);
 
                     final List<String> toks = new ArrayList<>(Arrays.asList(cmd));
-                    Thread bt =
-                            new Thread(
-                                    () -> {
-                                        try (PrintStream pout = new PrintStream(pos, true)) {
-                                            runBuiltinToStream(toks, pout, System.err);
-                                        }
-                                    });
+                    Thread bt = new Thread(
+                            () -> {
+                                try (PrintStream pout = new PrintStream(pos, true)) {
+                                    runBuiltinToStream(toks, pout, System.err);
+                                }
+                            });
                     threads.add(bt);
                     bt.start();
 
-                    // Drain prevOutput so the preceding stage doesn't block.
                     if (segIn != null) {
-                        Thread drainer =
-                                new Thread(
-                                        () -> {
-                                            try {
-                                                byte[] b = new byte[8192];
-                                                while (segIn.read(b) != -1) {}
-                                            } catch (IOException ignored) {
-                                            }
-                                        });
+                        Thread drainer = new Thread(
+                                () -> {
+                                    try {
+                                        byte[] b = new byte[8192];
+                                        while (segIn.read(b) != -1) {
+                                        }
+                                    } catch (IOException ignored) {
+                                    }
+                                });
                         threads.add(drainer);
                         drainer.start();
                     }
 
-                    prevOutput = pis; // next segment reads from this
+                    prevOutput = pis;
 
                 } else {
-                    // Last segment is a builtin.
-                    // Drain prevOutput in background so left side doesn't stall.
+
                     if (segIn != null) {
-                        Thread drainer =
-                                new Thread(
-                                        () -> {
-                                            try {
-                                                byte[] b = new byte[8192];
-                                                while (segIn.read(b) != -1) {}
-                                            } catch (IOException ignored) {
-                                            }
-                                        });
+                        Thread drainer = new Thread(
+                                () -> {
+                                    try {
+                                        byte[] b = new byte[8192];
+                                        while (segIn.read(b) != -1) {
+                                        }
+                                    } catch (IOException ignored) {
+                                    }
+                                });
                         threads.add(drainer);
                         drainer.start();
                     }
 
-                    // Resolve output streams then run on the main thread.
                     PrintStream out = System.out, err = System.err;
                     PrintStream outFile = null, errFile = null;
                     if (r.stdoutFile != null) {
-                        outFile =
-                                new PrintStream(new FileOutputStream(r.stdoutFile, r.stdoutAppend));
+                        outFile = new PrintStream(new FileOutputStream(r.stdoutFile, r.stdoutAppend));
                         out = outFile;
                     }
                     if (r.stderrFile != null) {
-                        errFile =
-                                new PrintStream(new FileOutputStream(r.stderrFile, r.stderrAppend));
+                        errFile = new PrintStream(new FileOutputStream(r.stderrFile, r.stderrAppend));
                         err = errFile;
                     }
                     try {
                         runBuiltinToStream(new ArrayList<>(Arrays.asList(cmd)), out, err);
                     } finally {
-                        if (outFile != null) outFile.close();
-                        if (errFile != null) errFile.close();
+                        if (outFile != null)
+                            outFile.close();
+                        if (errFile != null)
+                            errFile.close();
                     }
                 }
             }
         }
 
-        // ── Wait for everything ──────────────────────────────────────────────────
         if (isBackground && !processes.isEmpty()) {
             Process last = processes.get(processes.size() - 1);
             int jn = getNextJobNumber();
             jobs.add(new JobInfo(jn, last.pid(), originalCommand, last));
             System.out.println("[" + jn + "] " + last.pid());
         } else {
-            // Join pump/builtin/drainer threads first; they'll close stdin of each
-            // downstream process, letting those processes finish naturally.
+
             for (Thread t : threads) {
                 try {
                     t.join();
                 } catch (InterruptedException ignored) {
                 }
             }
-            // All processes should be done (or close to it) by now.
             for (Process p : processes) {
                 p.waitFor();
             }
@@ -579,8 +555,7 @@ public class Main {
             }
             switch (cmd) {
                 case "echo" -> {
-                    List<String> echoArgs =
-                            tokens.size() > 1 ? tokens.subList(1, tokens.size()) : List.of();
+                    List<String> echoArgs = tokens.size() > 1 ? tokens.subList(1, tokens.size()) : List.of();
                     System.out.println(String.join(" ", echoArgs));
                 }
                 case "type" -> {
@@ -615,10 +590,9 @@ public class Main {
                             }
                         }
                     }
-                    File targetDir =
-                            new File(path).isAbsolute()
-                                    ? new File(path)
-                                    : new File(currentDirectory, path);
+                    File targetDir = new File(path).isAbsolute()
+                            ? new File(path)
+                            : new File(currentDirectory, path);
                     try {
                         String resolvedPath = targetDir.getCanonicalPath();
                         File resolvedDir = new File(resolvedPath);
@@ -632,7 +606,6 @@ public class Main {
                     }
                 }
                 case "jobs" -> {
-                    // Display all jobs in job number order with markers based on current list
                     List<JobInfo> toRemove = new ArrayList<>();
                     int jobCount = jobs.size();
                     for (int i = 0; i < jobCount; i++) {
@@ -641,7 +614,6 @@ public class Main {
                         String status = isAlive ? "Running" : "Done";
                         String paddedStatus = String.format("%-24s", status);
 
-                        // Calculate marker based on position in current list
                         char marker;
                         if (i == jobCount - 1) {
                             marker = '+';
@@ -653,10 +625,8 @@ public class Main {
 
                         String displayCommand = job.command;
                         if (!isAlive) {
-                            // Remove trailing " &" for Done jobs
                             if (displayCommand.endsWith(" &")) {
-                                displayCommand =
-                                        displayCommand.substring(0, displayCommand.length() - 2);
+                                displayCommand = displayCommand.substring(0, displayCommand.length() - 2);
                             }
                             toRemove.add(job);
                         }
@@ -669,7 +639,6 @@ public class Main {
                                         + paddedStatus
                                         + displayCommand);
                     }
-                    // Remove completed jobs after displaying all
                     for (JobInfo job : toRemove) {
                         jobs.remove(job);
                     }
@@ -689,10 +658,8 @@ public class Main {
 
     private static boolean isProcessAlive(Process process) {
         try {
-            // Non-blocking check: if waitFor returns true, process has exited
             return !process.waitFor(0, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
-            // If interrupted, assume still alive
             return true;
         }
     }
@@ -768,21 +735,17 @@ public class Main {
 
             List<String> tokens = parseArguments(command);
 
-            // Check for background execution indicator (&)
             boolean isBackground = false;
             if (!tokens.isEmpty() && tokens.get(tokens.size() - 1).equals("&")) {
                 tokens.remove(tokens.size() - 1);
                 isBackground = true;
             }
 
-            // Build the display command string before extracting redirects (for job tracking)
             String displayCommand = String.join(" ", tokens);
             if (isBackground) {
                 displayCommand = displayCommand + " &";
             }
 
-            // Detect pipe FIRST — before extractRedirects — so redirect tokens on
-            // each pipeline segment are not stripped prematurely from the wrong segment.
             int pipeIndex = -1;
             for (int pi = 0; pi < tokens.size(); pi++) {
                 if (tokens.get(pi).equals("|")) {
@@ -801,7 +764,6 @@ public class Main {
             }
 
             if (pipeIndex != -1) {
-                // Split on ALL "|" separators to build an N-segment pipeline.
                 List<String[]> cmdSegments = new ArrayList<>();
                 List<Redirects> segRedirects = new ArrayList<>();
 
@@ -817,7 +779,6 @@ public class Main {
                 }
                 executeMultiPipeline(cmdSegments, segRedirects, isBackground, displayCommand);
             } else {
-                // No pipe — extract redirects for the whole command then dispatch.
                 Redirects redirects = extractRedirects(tokens);
                 File outputFile = redirects.stdoutFile;
                 boolean outputAppend = redirects.stdoutAppend;
