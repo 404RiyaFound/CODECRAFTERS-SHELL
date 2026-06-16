@@ -153,18 +153,21 @@ public class Main {
                 prepareStderrFile(stderrFile, appendStderr);
 
                 List<Job> aliveJobs = new ArrayList<>();
+                List<Job> doneJobs = new ArrayList<>();
 
                 for (Job job : jobs) {
                     if (job.process.isAlive()) {
                         aliveJobs.add(job);
+                    } else {
+                        doneJobs.add(job);
                     }
                 }
 
-                int currentIndex = aliveJobs.size() - 1;
-                int previousIndex = aliveJobs.size() - 2;
+                int currentIndex = jobs.size() - 1;
+                int previousIndex = jobs.size() - 2;
 
-                for (int i = 0; i < aliveJobs.size(); i++) {
-                    Job job = aliveJobs.get(i);
+                for (int i = 0; i < jobs.size(); i++) {
+                    Job job = jobs.get(i);
 
                     char marker = ' ';
                     if (i == currentIndex) {
@@ -173,14 +176,27 @@ public class Main {
                         marker = '-';
                     }
 
-                    String line =
-                            "["
-                                    + job.jobId
-                                    + "]"
-                                    + marker
-                                    + "  "
-                                    + String.format("%-24s", "Running")
-                                    + job.command;
+                    String line;
+
+                    if (job.process.isAlive()) {
+                        line =
+                                "["
+                                        + job.jobId
+                                        + "]"
+                                        + marker
+                                        + "  "
+                                        + String.format("%-24s", "Running")
+                                        + job.command;
+                    } else {
+                        line =
+                                "["
+                                        + job.jobId
+                                        + "]"
+                                        + marker
+                                        + "  "
+                                        + String.format("%-24s", "Done")
+                                        + job.command.replaceFirst("\\s*&$", "");
+                    }
 
                     if (stdoutFile != null) {
                         writeStdout(stdoutFile, line + System.lineSeparator(), true);
@@ -188,6 +204,8 @@ public class Main {
                         System.out.println(line);
                     }
                 }
+
+                jobs.removeIf(job -> !job.process.isAlive());
             } else if (getExecutable(command) != null) {
                 ProcessBuilder pb = new ProcessBuilder(cmdWords);
                 pb.directory(new File(currentDir));
