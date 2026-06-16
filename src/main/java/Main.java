@@ -46,13 +46,11 @@ public class Main {
 
                     if (op.equals("2>") || op.equals("2>>")) {
                         stderrFile = words[redirectIndex + 1];
-
                         if (op.equals("2>>")) {
                             appendStderr = true;
                         }
                     } else {
                         stdoutFile = words[redirectIndex + 1];
-
                         if (op.equals(">>") || op.equals("1>>")) {
                             appendStdout = true;
                         }
@@ -68,10 +66,22 @@ public class Main {
 
             String command = cmdWords[0];
 
+            boolean background = false;
+            if (cmdWords.length > 0 && cmdWords[cmdWords.length - 1].equals("&")) {
+                background = true;
+                cmdWords = Arrays.copyOf(cmdWords, cmdWords.length - 1);
+
+                if (cmdWords.length > 0) {
+                    command = cmdWords[0];
+                } else {
+                    continue;
+                }
+            }
+
             if (command.equals("exit")) {
                 break;
             } else if (command.equals("echo")) {
-                createEmptyFile(stderrFile);
+                prepareStderrFile(stderrFile, appendStderr);
 
                 String output = String.join(" ", Arrays.copyOfRange(cmdWords, 1, cmdWords.length));
 
@@ -81,7 +91,7 @@ public class Main {
                     System.out.println(output);
                 }
             } else if (command.equals("type")) {
-                createEmptyFile(stderrFile);
+                prepareStderrFile(stderrFile, appendStderr);
 
                 String output = type(cmdWords[1]);
 
@@ -91,7 +101,7 @@ public class Main {
                     System.out.println(output);
                 }
             } else if (command.equals("pwd")) {
-                createEmptyFile(stderrFile);
+                prepareStderrFile(stderrFile, appendStderr);
 
                 if (stdoutFile != null) {
                     writeStdout(stdoutFile, currentDir + System.lineSeparator(), appendStdout);
@@ -115,46 +125,65 @@ public class Main {
 
                 if (target.exists() && target.isDirectory()) {
                     currentDir = target.getAbsolutePath();
+                    prepareStderrFile(stderrFile, appendStderr);
                 } else {
                     String error = "cd: " + dir + ": No such file or directory";
-
-                    if (stderrFile != null) {
-                        Files.writeString(Path.of(stderrFile), error + System.lineSeparator());
-                    } else {
-                        System.out.println(error);
-                    }
+                    writeStderr(stderrFile, error + System.lineSeparator(), appendStderr);
                 }
             } else if (command.equals("jobs")) {
-                // do nothing
+                prepareStderrFile(stderrFile, appendStderr);
             } else if (getExecutable(command) != null) {
                 ProcessBuilder pb = new ProcessBuilder(cmdWords);
                 pb.directory(new File(currentDir));
 
-                if (stdoutFile != null) {
-                    if (appendStdout) {
+                if (background) {
+                    if (stdoutFile == null) {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    } else if (appendStdout) {
                         pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
                     } else {
                         pb.redirectOutput(new File(stdoutFile));
                     }
-                }
 
-                if (stderrFile != null) {
-                    if (appendStderr) {
+                    if (stderrFile == null) {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    } else if (appendStderr) {
                         pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(stderrFile)));
                     } else {
                         pb.redirectError(new File(stderrFile));
                     }
+
+                    Process process = pb.start();
+                    System.out.println("[1] " + process.pid());
                 } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    if (stdoutFile != null) {
+                        if (appendStdout) {
+                            pb.redirectOutput(
+                                    ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
+                        } else {
+                            pb.redirectOutput(new File(stdoutFile));
+                        }
+                    }
+
+                    if (stderrFile != null) {
+                        if (appendStderr) {
+                            pb.redirectError(
+                                    ProcessBuilder.Redirect.appendTo(new File(stderrFile)));
+                        } else {
+                            pb.redirectError(new File(stderrFile));
+                        }
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
+
+                    Process process = pb.start();
+
+                    if (stdoutFile == null) {
+                        process.getInputStream().transferTo(System.out);
+                    }
+
+                    process.waitFor();
                 }
-
-                Process process = pb.start();
-
-                if (stdoutFile == null) {
-                    process.getInputStream().transferTo(System.out);
-                }
-
-                process.waitFor();
             } else {
                 System.out.println(input + ": command not found");
             }
@@ -199,9 +228,36 @@ public class Main {
         return null;
     }
 
-    private static void createEmptyFile(String file) throws Exception {
-        if (file != null) {
+    private static void prepareStderrFile(String file, boolean append) throws Exception {
+        if (file == null) {
+            return;
+        }
+
+        if (append) {
+            Files.writeString(
+                    Path.of(file),
+                    "",
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } else {
             Files.writeString(Path.of(file), "");
+        }
+    }
+
+    private static void writeStderr(String file, String content, boolean append) throws Exception {
+        if (file == null) {
+            System.out.print(content);
+            return;
+        }
+
+        if (append) {
+            Files.writeString(
+                    Path.of(file),
+                    content,
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } else {
+            Files.writeString(Path.of(file), content);
         }
     }
 
