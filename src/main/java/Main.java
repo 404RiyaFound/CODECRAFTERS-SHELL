@@ -28,14 +28,20 @@ public class Main {
     }
     
     public static String type(String command) {
-        String[] commands = {"exit", "echo", "type"};
+        String[] builtins = {"exit", "echo", "type"};
+
+        for (String builtin : builtins) {
+            if (builtin.equals(command)) {
+                return command + " is a shell builtin";
+            }
+        }
+
         String path = System.getenv("PATH");
         String[] pathDirs = path.split(":");
-
-        boolean isBuiltIn = false;
         
         for(int i = 0; i < pathDirs.length; i++){
             File file = new File(pathDirs[i], command);
+            
             if (file.exists() && file.canExecute()) {
                 return command + " is " + file.getAbsolutePath();
             }
